@@ -188,6 +188,7 @@ class DbConnPool:
                 configure=configure_pooled_connection,
                 reset=reset_pooled_connection,
                 kwargs=dict(POOLED_CONNECTION_KWARGS),
+                check=AsyncConnectionPool.check_connection,  # discard dead idle connections on checkout
             )
 
             # Open the pool explicitly
