@@ -27,7 +27,7 @@ jobs:
           fetch-depth: 0
           ref: local/reconnect-fix
 
-      - name: Rebase patch branch onto latest upstream release tag
+      - name: Rebase patch branch onto upstream main
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -36,10 +36,10 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git remote add upstream "$UPSTREAM_URL"
-          git fetch upstream --tags --force
+          git fetch upstream main --force
 
-          TAG=$(git tag --list 'v*' --sort=-v:refname | head -1)
-          echo "Latest upstream tag: $TAG"
+          TAG=upstream/main
+          echo "Rebasing onto $TAG ($(git rev-parse --short "$TAG"))"
 
           git checkout "$PATCH_BRANCH"
           if git merge-base --is-ancestor "$TAG" HEAD; then
@@ -53,7 +53,7 @@ jobs:
           else
             git rebase --abort
             TITLE="Upstream sync conflict"
-            BODY="Rebasing \`$PATCH_BRANCH\` onto upstream tag \`$TAG\` failed with conflicts. Rebase manually. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            BODY="Rebasing \`$PATCH_BRANCH\` onto \`$TAG\` failed with conflicts. Rebase manually. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             EXISTING=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title --jq "[.[] | select(.title==\"$TITLE\")][0].number // empty")
             if [ -n "$EXISTING" ]; then
               gh issue comment "$EXISTING" --body "$BODY"
