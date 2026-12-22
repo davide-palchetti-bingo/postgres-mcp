@@ -1,0 +1,72 @@
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  actions: write # needed for the keepalive step below
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+env:
+  PATCH_BRANCH: local/reconnect-fix
+  UPSTREAM_URL: https://github.com/crystaldba/postgres-mcp.git
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0
+          ref: local/reconnect-fix
+
+      - name: Rebase patch branch onto latest upstream release tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch upstream --tags --force
+
+          TAG=$(git tag --list 'v*' --sort=-v:refname | head -1)
+          echo "Latest upstream tag: $TAG"
+
+          git checkout "$PATCH_BRANCH"
+          if git merge-base --is-ancestor "$TAG" HEAD; then
+            echo "$PATCH_BRANCH already based on $TAG; nothing to do."
+            exit 0
+          fi
+
+          if git rebase "$TAG"; then
+            git push --force-with-lease origin "$PATCH_BRANCH"
+            echo "Rebased $PATCH_BRANCH onto $TAG and pushed."
+          else
+            git rebase --abort
+            TITLE="Upstream sync conflict"
+            BODY="Rebasing \`$PATCH_BRANCH\` onto upstream tag \`$TAG\` failed with conflicts. Rebase manually. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            EXISTING=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title --jq "[.[] | select(.title==\"$TITLE\")][0].number // empty")
+            if [ -n "$EXISTING" ]; then
+              gh issue comment "$EXISTING" --body "$BODY"
+            else
+              gh issue create --title "$TITLE" --body "$BODY"
+            fi
+            exit 1
+          fi
+
+      # Keepalive: GitHub disables scheduled workflows after 60 days without repo
+      # activity. Re-enabling the workflow via the API resets that timer.
+      - name: Keepalive
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow enable sync-upstream.yml || true
